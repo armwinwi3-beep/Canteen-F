@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import QRCode from 'qrcode'
 type Session = { access_token: string; refresh_token: string; expires_in: number }
 type Store = { id: string; name: string; is_open: boolean }
 type Product = { id: string; name: string; price: number; cost: number; stock: number; is_tracking: boolean; image_url:string|null }
@@ -8,12 +9,15 @@ type Order = { id: string; order_code: string; customer_name: string; order_type
 
 const apiUrl = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, '')
 const username = ref(''), password = ref(''), store = ref<Store | null>(null)
-const products = ref<Product[]>([]), orders = ref<Order[]>([]), tab = ref<'orders'|'menu'|'report'>('orders')
+const products = ref<Product[]>([]), orders = ref<Order[]>([]), tab = ref<'orders'|'counter'|'menu'|'report'>('orders')
 const name = ref(''), price = ref<number | null>(null), cost = ref<number>(0), stock = ref<number>(0), tracking = ref(false)
 const editingId = ref<string | null>(null), busy = ref(false), error = ref(''), message = ref('')
 const activeOrders = computed(() => orders.value.filter(o => o.status === 'pending' || o.status === 'cooking'))
 const reportDay=ref(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())),report=ref<any>(null),expenseDescription=ref(''),expenseAmount=ref<number|null>(null)
 const uploadingId = ref<string | null>(null)
+const counterCart=ref<Record<string,number>>({}),counterCustomer=ref(''),ticket=ref<any>(null)
+const counterCount=computed(()=>Object.values(counterCart.value).reduce((sum,qty)=>sum+qty,0))
+const counterTotal=computed(()=>products.value.reduce((sum,product)=>sum+(counterCart.value[product.id]||0)*Number(product.price),0))
 let orderTimer: number | undefined
 
 function readSession(): Session | null { try { return JSON.parse(localStorage.getItem('canteen_merchant_session') || 'null') } catch { return null } }
@@ -45,6 +49,9 @@ async function saveProduct(){ busy.value=true; error.value=''; message.value='';
   message.value=editingId.value?'แก้ไขเมนูแล้ว':'เพิ่มเมนูแล้ว'; resetForm(); await load()
  }catch(e){error.value=e instanceof Error?e.message:'บันทึกเมนูไม่สำเร็จ'}finally{busy.value=false}}
 async function setStatus(order: Order, status: string){ busy.value=true; error.value=''; try{await api(`/merchant/orders/${order.id}`,{method:'PATCH',body:JSON.stringify({status})});await load()}catch(e){error.value=e instanceof Error?e.message:'เปลี่ยนสถานะไม่สำเร็จ'}finally{busy.value=false}}
+function changeCounterQty(product:Product,delta:number){const next=(counterCart.value[product.id]||0)+delta;if(next<=0)delete counterCart.value[product.id];else if(!product.is_tracking||next<=product.stock)counterCart.value[product.id]=next}
+async function createCounterOrder(){if(!counterCount.value)return;busy.value=true;error.value='';try{const selected=products.value.filter(product=>counterCart.value[product.id]).map(product=>({name:product.name,qty:counterCart.value[product.id],price:Number(product.price)}));const data=await api('/merchant/walk-in-orders',{method:'POST',body:JSON.stringify({customer_name:counterCustomer.value||'ลูกค้าหน้าร้าน',items:Object.entries(counterCart.value).map(([product_id,qty])=>({product_id,qty}))})});const trackingUrl=`${window.location.origin}${data.order.tracking_path}`;ticket.value={...data.order,items:selected,trackingUrl,qr:await QRCode.toDataURL(trackingUrl,{width:280,margin:1})};counterCart.value={};counterCustomer.value='';await load()}catch(e){error.value=e instanceof Error?e.message:'สร้างออเดอร์หน้าร้านไม่สำเร็จ'}finally{busy.value=false}}
+function printTicket(){window.print()}
 async function uploadImage(product:Product,event:Event){const input=event.target as HTMLInputElement;const file=input.files?.[0];if(!file)return;uploadingId.value=product.id;error.value='';message.value='';try{const form=new FormData();form.append('image',file);await api(`/merchant/products/${product.id}/image`,{method:'POST',body:form});message.value=`เพิ่มรูป ${product.name} แล้ว`;await load()}catch(e){error.value=e instanceof Error?e.message:'อัปโหลดไม่สำเร็จ'}finally{uploadingId.value=null;input.value=''}}
 async function loadReport(){busy.value=true;try{report.value=await api(`/merchant/reports/daily?day=${reportDay.value}`)}catch(e){error.value=e instanceof Error?e.message:'โหลดรายงานไม่สำเร็จ'}finally{busy.value=false}}
 async function addExpense(){if(!expenseAmount.value)return;await api('/merchant/expenses',{method:'POST',body:JSON.stringify({description:expenseDescription.value,amount:expenseAmount.value,expense_date:reportDay.value})});expenseDescription.value='';expenseAmount.value=null;await loadReport()}
@@ -62,7 +69,7 @@ onUnmounted(()=>{if(orderTimer)window.clearInterval(orderTimer)})
   </form></section>
   <template v-else>
     <section class="merchant-title"><div><span class="eyebrow">หน้าร้าน</span><h1>{{store.name}}</h1></div><span :class="['open-badge',{closed:!store.is_open}]">{{store.is_open?'เปิดรับออเดอร์':'ร้านปิด'}}</span></section>
-    <nav class="merchant-tabs"><button :class="{active:tab==='orders'}" @click="tab='orders'">ออเดอร์ <span>{{activeOrders.length}}</span></button><button :class="{active:tab==='menu'}" @click="tab='menu'">เมนูอาหาร <span>{{products.length}}</span></button><button :class="{active:tab==='report'}" @click="tab='report';loadReport()">สรุปยอด</button></nav>
+    <nav class="merchant-tabs"><button :class="{active:tab==='orders'}" @click="tab='orders'">ออเดอร์ <span>{{activeOrders.length}}</span></button><button :class="{active:tab==='counter'}" @click="tab='counter'">สั่งหน้าร้าน</button><button :class="{active:tab==='menu'}" @click="tab='menu'">เมนูอาหาร <span>{{products.length}}</span></button><button :class="{active:tab==='report'}" @click="tab='report';loadReport()">สรุปยอด</button></nav>
     <p v-if="message" class="success">{{message}}</p><p v-if="error" class="error">{{error}}</p>
     <div v-if="tab==='orders'" class="order-toolbar"><span>อัปเดตอัตโนมัติทุก 8 วินาที</span><button class="secondary" :disabled="busy" @click="refreshOrders">รีเฟรชตอนนี้</button></div>
     <section v-if="tab==='orders'" class="order-grid">
@@ -72,6 +79,8 @@ onUnmounted(()=>{if(orderTimer)window.clearInterval(orderTimer)})
         <div class="order-actions"><button v-if="order.status==='pending'" class="cook" :disabled="busy" @click="setStatus(order,'cooking')">รับออเดอร์</button><button v-else class="done" :disabled="busy" @click="setStatus(order,'completed')">ทำเสร็จแล้ว</button><button class="cancel" :disabled="busy" @click="setStatus(order,'cancelled')">ยกเลิก</button></div>
       </article>
     </section>
+    <section v-else-if="tab==='counter'" class="counter-layout"><div class="card counter-order"><h2>รับออเดอร์หน้าร้าน</h2><label>ชื่อลูกค้า (ไม่บังคับ)<input v-model.trim="counterCustomer" maxlength="100" placeholder="เช่น คุณเอ" /></label><div class="counter-products"><article v-for="product in products" :key="product.id"><div><strong>{{product.name}}</strong><small>฿{{Number(product.price).toFixed(0)}} · {{product.is_tracking?`เหลือ ${product.stock}`:'มีจำหน่าย'}}</small></div><div class="qty"><button @click="changeCounterQty(product,-1)">−</button><b>{{counterCart[product.id]||0}}</b><button :disabled="product.is_tracking&&product.stock<=0" @click="changeCounterQty(product,1)">+</button></div></article></div><div v-if="counterCount" class="counter-checkout"><span>{{counterCount}} ชิ้น · ฿{{counterTotal.toFixed(0)}}</span><button class="primary" :disabled="busy" @click="createCounterOrder">ออกบัตรคิว</button></div></div>
+      <div v-if="ticket" class="card queue-ticket"><div class="ticket-print"><strong>{{store.name}}</strong><h2>{{ticket.order_code}}</h2><span>{{ticket.customer_name}}</span><ul><li v-for="item in ticket.items" :key="item.name"><span>{{item.qty}} × {{item.name}}</span><b>฿{{Number(item.qty*item.price).toFixed(0)}}</b></li></ul><div class="ticket-total"><span>รวม</span><b>฿{{Number(ticket.total_price).toFixed(0)}}</b></div><img :src="ticket.qr" alt="QR ติดตามคิว"/><p>สแกนเพื่อติดตามลำดับและสถานะคิว</p></div><button class="primary no-print" @click="printTicket">พิมพ์บัตรคิว</button></div><div v-else class="card empty">เลือกเมนูเพื่อสร้างบัตรคิว</div></section>
     <section v-else-if="tab==='menu'" class="menu-grid"><form class="card product-form" @submit.prevent="saveProduct"><h2>{{editingId?'แก้ไขเมนู':'เพิ่มเมนูอาหาร'}}</h2>
       <label>ชื่อเมนู<input v-model.trim="name" maxlength="100" required /></label><div class="two-fields"><label>ราคาขาย<input v-model.number="price" type="number" min="0" step="0.01" required /></label><label>ต้นทุน<input v-model.number="cost" type="number" min="0" step="0.01" required /></label></div>
       <label class="check"><input v-model="tracking" type="checkbox" /> ติดตามจำนวนคงเหลือ</label><label v-if="tracking">จำนวนคงเหลือ<input v-model.number="stock" type="number" min="0" required /></label>
