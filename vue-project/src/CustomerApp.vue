@@ -55,11 +55,10 @@ async function api(path: string, options: { method?: string; body?: string } = {
 }
 
 async function loadAccount() {
-  const data = await api('/auth/me')
+  // Load profile, stores and orders together instead of one after another.
+  const [data, catalog] = await Promise.all([api('/auth/me'), api('/customer/stores'), loadOrders()])
   customer.value = data.customer
-  const catalog = await api('/customer/stores')
   stores.value = catalog.stores
-  await loadOrders()
 }
 
 async function loadOrders() { const data = await api('/customer/orders'); orders.value = data.orders }
