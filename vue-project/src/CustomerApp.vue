@@ -16,6 +16,7 @@ const busy = ref(false)
 const busyText = ref('กำลังเชื่อมต่อบัญชี…')
 const message = ref('')
 const ready = ref(false)
+const loadingData = ref(false)
 const cart = ref<Record<string, number>>({})
 const orderResult = ref('')
 const orders = ref<CustomerOrder[]>([])
@@ -54,11 +55,26 @@ async function api(path: string, options: { method?: string; body?: string } = {
   return data
 }
 
-async function loadAccount() {
-  // Load profile, stores and orders together instead of one after another.
-  const [data, catalog] = await Promise.all([api('/auth/me'), api('/customer/stores'), loadOrders()])
-  customer.value = data.customer
+const STORES_CACHE = 'canteen.stores'
+function readCachedStores(): Store[] {
+  try { const value = JSON.parse(localStorage.getItem(STORES_CACHE) || '[]'); return Array.isArray(value) ? value : [] } catch { return [] }
+}
+async function loadStores() {
+  const catalog = await api('/customer/stores')
   stores.value = catalog.stores
+  try { localStorage.setItem(STORES_CACHE, JSON.stringify(catalog.stores)) } catch { /* storage may be blocked */ }
+}
+
+function loadAccount() {
+  // Show the screen right away: name and picture come from the LINE token
+  // already on the phone, and the last store list is shown until fresh data arrives.
+  const profile = liff.getDecodedIDToken()
+  customer.value = { id: '', display_name: profile?.name || 'ลูกค้า LINE', picture_url: profile?.picture || null, role: 'customer' }
+  stores.value = readCachedStores()
+  loadingData.value = true
+  Promise.all([loadStores(), loadOrders()])
+    .catch(error => { message.value = error instanceof Error ? error.message : 'โหลดข้อมูลไม่สำเร็จ' })
+    .finally(() => { loadingData.value = false })
 }
 
 async function loadOrders() { const data = await api('/customer/orders'); orders.value = data.orders }
@@ -86,7 +102,7 @@ async function start() {
   try {
     if (!liffId || !apiUrl) throw new Error('ระบบยังตั้งค่าไม่ครบ')
     await liff.init({ liffId }); ready.value = true
-    if (liff.isLoggedIn()) { await loadAccount(); orderTimer=window.setInterval(()=>loadOrders().catch(()=>{}),8000) }
+    if (liff.isLoggedIn()) { loadAccount(); orderTimer=window.setInterval(()=>loadOrders().catch(()=>{}),8000) }
   } catch (error) { message.value = error instanceof Error ? error.message : 'เปิดระบบไม่สำเร็จ' }
   finally { busy.value = false }
 }
@@ -127,7 +143,8 @@ onUnmounted(()=>{if(orderTimer)window.clearInterval(orderTimer)})
           <ul><li v-for="item in order.items" :key="item.id"><span>{{item.qty}} × {{item.name}}</span><span>฿{{Number(item.qty*item.price).toFixed(0)}}</span></li></ul>
           <footer><small>{{new Date(order.created_at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'})}}</small><b>รวม ฿{{Number(order.total_price).toFixed(0)}}</b></footer>
         </article>
-        <div v-if="orders.length===0" class="empty">ยังไม่มีคำสั่งซื้อ</div>
+        <div v-if="orders.length===0 && loadingData" class="notice">กำลังโหลดคำสั่งซื้อ…</div>
+        <div v-else-if="orders.length===0" class="empty">ยังไม่มีคำสั่งซื้อ</div>
       </div>
       <div v-else-if="!selectedStore" class="store-list">
         <button v-for="store in stores" :key="store.id" class="store-card" @click="openStore(store)">
@@ -135,7 +152,8 @@ onUnmounted(()=>{if(orderTimer)window.clearInterval(orderTimer)})
           <span class="store-info"><strong>{{ store.name }}</strong><small>รออยู่ {{ store.queue_count }} คิว</small></span>
           <span class="arrow">›</span>
         </button>
-        <div v-if="stores.length === 0" class="empty">ยังไม่มีร้านค้าเปิดให้บริการ</div>
+        <div v-if="stores.length === 0 && loadingData" class="notice">กำลังโหลดร้านค้า…</div>
+        <div v-else-if="stores.length === 0" class="empty">ยังไม่มีร้านค้าเปิดให้บริการ</div>
       </div>
 
       <div v-else class="product-list">

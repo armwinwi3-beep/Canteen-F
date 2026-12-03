@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import AdminApp from './AdminApp.vue'
+import { defineAsyncComponent } from 'vue'
 import CustomerApp from './CustomerApp.vue'
-import MerchantApp from './MerchantApp.vue'
-import TrackApp from './TrackApp.vue'
+// Staff pages are loaded only when opened, so customers download less JavaScript.
+const AdminApp = defineAsyncComponent(() => import('./AdminApp.vue'))
+const MerchantApp = defineAsyncComponent(() => import('./MerchantApp.vue'))
+const TrackApp = defineAsyncComponent(() => import('./TrackApp.vue'))
 const isAdmin = window.location.pathname.startsWith('/admin')
 const isMerchant = window.location.pathname.startsWith('/merchant')
 const isTracking = window.location.pathname.startsWith('/track/')
