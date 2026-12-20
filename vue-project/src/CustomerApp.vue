@@ -36,7 +36,7 @@ const liffId = import.meta.env.VITE_LIFF_ID?.trim()
 const apiUrl = import.meta.env.VITE_API_URL?.replace(/\/$/, '')
 const pageTitle = computed(() => view.value === 'orders' ? 'คำสั่งซื้อของฉัน' : selectedStore.value ? selectedStore.value.name : 'เลือกร้านอาหาร')
 const activeOrderCount = computed(() => orders.value.filter(order => order.status === 'pending' || order.status === 'cooking').length)
-const statusText: Record<string,string> = { pending:'รอร้านรับออเดอร์', cooking:'ร้านกำลังทำอาหาร', completed:'รับอาหารได้แล้ว', cancelled:'ยกเลิกแล้ว', failed:'ล้มเหลว (ค้างเกิน 24 ชม.)' }
+const statusText: Record<string,string> = { pending:'รอร้านรับออเดอร์', cooking:'ร้านกำลังทำอาหาร', completed:'รับอาหารได้แล้ว', cancelled:'ยกเลิกแล้ว', failed:'ล้มเหลว (ค้างเกิน 24 ชม.)', voided:'ร้านยกเลิกบิลแล้ว' }
 
 async function api(path: string, options: { method?: string; body?: string } = {}) {
   const token = liff.getIDToken()

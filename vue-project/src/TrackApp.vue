@@ -9,7 +9,7 @@ type TrackedOrder = { order_code:string; store_name:string; total_price:number; 
 const apiUrl=import.meta.env.VITE_API_URL?.replace(/\/$/,'')
 const order=ref<TrackedOrder|null>(null),error=ref(''),busy=ref(true)
 const orderId=window.location.pathname.split('/').filter(Boolean).at(-1)||''
-const statusText:Record<string,string>={pending:'รอร้านรับออเดอร์',cooking:'ร้านกำลังทำอาหาร',completed:'อาหารเสร็จแล้ว มารับได้เลย',cancelled:'ออเดอร์ถูกยกเลิก',failed:'ออเดอร์ล้มเหลว (ค้างเกิน 24 ชม.)'}
+const statusText:Record<string,string>={pending:'รอร้านรับออเดอร์',cooking:'ร้านกำลังทำอาหาร',completed:'อาหารเสร็จแล้ว มารับได้เลย',cancelled:'ออเดอร์ถูกยกเลิก',failed:'ออเดอร์ล้มเหลว (ค้างเกิน 24 ชม.)',voided:'ร้านยกเลิกบิลนี้แล้ว'}
 const active=computed(()=>order.value?.status==='pending'||order.value?.status==='cooking')
 let timer:number|undefined
 
