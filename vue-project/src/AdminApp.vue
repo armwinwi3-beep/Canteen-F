@@ -122,7 +122,7 @@ onMounted(async () => {
         <section class="card store-admin-list">
           <h2>ร้านค้าทั้งหมด</h2>
           <div v-if="stores.length === 0" class="empty">ยังไม่มีร้านค้า</div>
-            <article v-for="store in stores" :key="store.id" class="admin-store-row">
+            <article v-for="(store, i) in stores" :key="store.id" class="admin-store-row enter" :style="{ '--i': i }">
             <div><strong>{{ store.name }}</strong><small>ชื่อผู้ใช้ร้านค้า: {{ store.email?.split('@')[0] }}</small></div>
             <button :class="['status-button', { closed: !store.is_open }]" :disabled="busy" @click="toggle(store)">
               {{ store.is_open ? 'เปิดร้าน' : 'ปิดร้าน' }}

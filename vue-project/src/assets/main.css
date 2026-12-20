@@ -48,3 +48,68 @@ input:focus { outline:3px solid #087d4620; border-color:#087d46 } button:disable
 .sales-detail{grid-column:1/-1}.sales-detail-head{display:flex;align-items:end;justify-content:space-between;margin-bottom:18px}.sales-detail-head h2{margin:0}.sales-detail-head small{color:#78847d}.sales-detail-head>b{font-size:22px;color:#087d46}.sales-table{overflow-x:auto}.sales-row{display:grid;grid-template-columns:minmax(180px,1fr) 100px 120px 110px;gap:12px;align-items:center;padding:13px 8px;border-top:1px solid #edf0eb}.sales-header{color:#78847d;font-size:13px;font-weight:600;background:#f7f8f5;border:0;border-radius:10px}.sales-row .low{color:#a03224;font-weight:700}@media(max-width:600px){.sales-row{grid-template-columns:minmax(130px,1fr) 76px 92px 84px;gap:8px;font-size:13px}.sales-detail{padding:18px}.sales-detail-head{align-items:start}.sales-detail-head>b{font-size:18px}}
 .counter-layout{display:grid;grid-template-columns:minmax(320px,1.2fr) minmax(280px,.8fr);gap:20px;align-items:start}.counter-order{display:grid;gap:18px}.counter-products{display:grid;gap:8px}.counter-products article{display:flex;justify-content:space-between;align-items:center;padding:13px 4px;border-top:1px solid #edf0eb}.counter-products article>div:first-child{display:grid}.counter-products small{color:#78847d}.counter-checkout{display:flex;justify-content:space-between;align-items:center;padding-top:14px;border-top:2px solid #e5e9e3;font-weight:700}.counter-checkout .primary{width:auto}.queue-ticket{text-align:center}.ticket-print>strong{letter-spacing:2px}.ticket-print h2{font-size:38px;margin:10px}.ticket-print ul{list-style:none;padding:12px 0;margin:14px 0;border-block:1px dashed #aeb8b1}.ticket-print li,.ticket-total{display:flex;justify-content:space-between;padding:4px 0}.ticket-total{font-size:18px}.ticket-print img{display:block;width:220px;height:220px;margin:18px auto 8px}.ticket-print p{font-size:13px;color:#59675f}.track-page{max-width:520px;min-height:100vh;margin:auto;padding:28px 18px;background:#f5f7f1}.track-brand{display:grid;margin-bottom:24px;letter-spacing:2px}.track-brand span{font-size:12px;letter-spacing:0}.track-card{text-align:center}.track-card h1{font-size:42px;margin:10px}.track-status{display:inline-block;padding:10px 16px;border-radius:22px;background:#f1eee4;color:#80680d}.track-status.cooking{background:#e6eefc;color:#23569b}.track-status.completed{background:#e5f2e8;color:#087d46}.track-status.cancelled,.track-status.failed{background:#fee9e6;color:#a03224}.queue-position{display:grid;margin:24px 0;padding:20px;border-radius:18px;background:#173e32;color:white}.queue-position b{font-size:58px;line-height:1.1}.queue-position small{color:#dce9e1}.track-items{list-style:none;padding:14px 0;margin:10px 0;border-block:1px solid #edf0eb}.track-items li,.track-total{display:flex;justify-content:space-between;padding:6px 0}.track-total{font-size:19px}.auto-refresh{display:block;margin-top:22px;color:#78847d}@media(max-width:760px){.counter-layout{grid-template-columns:1fr}}
 @media print{body *{visibility:hidden}.queue-ticket,.queue-ticket *{visibility:visible}.queue-ticket{position:absolute;inset:0;width:80mm;margin:0;border:0;box-shadow:none}.no-print{display:none!important}}
+
+/* Motion. Transitions where the user can change their mind midway; keyframes only for one-off entrances. */
+.sr-only { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
+button { transition:transform .16s cubic-bezier(.3,1.5,.5,1),background-color .18s,color .18s,border-color .18s; touch-action:manipulation }
+button:not(:disabled):active { transform:scale(.96) }
+.store-card:not(:disabled):active { transform:scale(.98) }
+.enter { animation:enter .32s calc(min(var(--i,0),7)*35ms) cubic-bezier(.2,.8,.3,1) backwards }
+@keyframes enter { from { opacity:0; transform:translateY(12px) } }
+
+/* Store card name becomes the page title. */
+.store-info strong,.section-title { width:fit-content }
+::view-transition-group(*) { animation-duration:.28s; animation-timing-function:cubic-bezier(.2,.8,.3,1) }
+::view-transition-old(root),::view-transition-new(root) { animation-duration:.18s }
+
+/* Touch targets: everything tapped often is at least 44px. */
+.icon-button { width:44px; height:44px }
+.customer-tabs button,.merchant-tabs button,.order-actions button,.status-button { min-height:44px }
+.order-actions { gap:16px }
+.product-card.product-card { flex-wrap:nowrap }
+.product-text { flex:1; min-width:0 }.product-text h2 { overflow-wrap:anywhere }.product-text .stock { display:inline-block; margin-top:8px; padding:3px 10px }
+.product-image { flex:none }
+
+.cart-bar { z-index:5; bottom:calc(12px + env(safe-area-inset-bottom)); gap:14px; padding:10px 10px 10px 18px }
+.cart-count { display:grid; transform-origin:left center }.cart-count small { color:#dce9e1 }.cart-count b { font-size:20px; line-height:1.3 }
+.cart-bar button { flex:1; max-width:260px; min-height:52px; background:white; color:#087d46; font-weight:700; cursor:pointer }
+.cart-bar button.working { opacity:1; background:#24604c; color:white }
+.rise-enter-active,.rise-leave-active { transition:transform .28s cubic-bezier(.2,1.2,.4,1),opacity .18s }
+.rise-enter-from,.rise-leave-to { transform:translateY(90px); opacity:0 }
+.fly-dot { position:fixed; z-index:10; width:16px; height:16px; border-radius:50%; background:#13a260; pointer-events:none }
+
+/* Silent 8-second refreshes: show what changed. Drawn on ::after so the entrance animation is not replayed. */
+.card.changed { position:relative }
+.card.changed::after { content:''; position:absolute; inset:-1px; border-radius:inherit; pointer-events:none; box-shadow:0 0 0 3px #13a260; animation:notice 4s ease-out forwards }
+@keyframes notice { 0%,60% { opacity:1 } 100% { opacity:0 } }
+.order-status,.track-status { animation:status-in .3s cubic-bezier(.3,1.6,.5,1) }
+@keyframes status-in { from { transform:scale(.8); opacity:0 } }
+.customer-order-card.ready .order-status { background:#087d46; color:white }
+
+/* Only orders waiting for the shop stand out. */
+.order-card.pending { border:2px solid #d9822b }
+.order-card em { margin-left:6px; padding:3px 9px; border-radius:20px; background:#d9822b; color:#2b1600; font-size:12px; font-style:normal }
+.cards-move { transition:transform .3s cubic-bezier(.2,.8,.3,1) }
+.cards-leave-active { transition:opacity .18s,transform .18s }.cards-leave-to { opacity:0; transform:scale(.94) }
+
+/* Ticket grows from the side of the button that made it. */
+.queue-ticket { transform-origin:left bottom; animation:ticket-in .34s cubic-bezier(.2,1.2,.4,1) backwards }
+@keyframes ticket-in { from { transform:scale(.7); opacity:0 } }
+.metrics-loading { margin-top:18px }
+.report-section>*,.metrics>* { min-width:0 } /* the sales table scrolls inside its card, not the page */
+
+/* Food is ready: the one loud moment on the tracking page. */
+.track-status.completed { display:block; text-wrap:balance; margin:18px 0 22px; padding:26px 18px; background:#087d46; color:white; font-size:24px; font-weight:700; line-height:1.5; animation:ready-in .6s cubic-bezier(.3,1.7,.5,1) }
+.track-status svg { display:block; width:76px; margin:0 auto 12px; fill:none; stroke:#087d46; stroke-width:6; stroke-linecap:round; stroke-linejoin:round }.track-status circle { fill:white; stroke:none }
+@keyframes ready-in { 0% { transform:scale(.6); opacity:0 } 45% { transform:scale(1.07,.95) } 70% { transform:scale(.98,1.03) } }
+
+@media(max-width:760px) {
+  .merchant-tabs { overflow-x:auto; scroll-snap-type:x proximity; scroll-padding:14px; margin-inline:-14px; padding-inline:14px; scrollbar-width:none; overscroll-behavior-x:contain }
+  .merchant-tabs button { flex:none; scroll-snap-align:start }
+  .queue-ticket { transform-origin:center top; scroll-margin:14px }
+}
+@media(prefers-reduced-motion:reduce) {
+  *,*::before,*::after { animation-duration:.01ms!important; animation-delay:0s!important; animation-iteration-count:1!important; transition-duration:.01ms!important }
+  .card.changed::after { animation:none!important }
+}
+@media print { .queue-ticket { animation:none } }

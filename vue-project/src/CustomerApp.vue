@@ -1,6 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import liff from '@line/liff'
+import OrderSuccessSheet from './components/OrderSuccessSheet.vue'
+import QtyStepper from './components/QtyStepper.vue'
+import RollingNumber from './components/RollingNumber.vue'
+import SkeletonCards from './components/SkeletonCards.vue'
+import { flyToCart, useChangeHighlight, withViewTransition } from './motion'
 
 type Customer = { id: string; display_name: string; picture_url: string | null; role: 'customer' }
 type Store = { id: string; name: string; is_open: boolean; queue_count: number }
@@ -18,9 +23,14 @@ const message = ref('')
 const ready = ref(false)
 const loadingData = ref(false)
 const cart = ref<Record<string, number>>({})
-const orderResult = ref('')
+const loadingProducts = ref(false)
+const placingStep = ref('')
+const placed = ref<{ code: string; storeName: string; total: number } | null>(null)
+const cartBar = ref<HTMLElement | null>(null)
+const morphStoreId = ref('') // the store card that turns into the page title
 const orders = ref<CustomerOrder[]>([])
 const view = ref<'catalog'|'orders'>('catalog')
+const { changed } = useChangeHighlight(() => orders.value)
 let orderTimer: number | undefined
 const liffId = import.meta.env.VITE_LIFF_ID?.trim()
 const apiUrl = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, '')
@@ -78,24 +88,49 @@ function loadAccount() {
 }
 
 async function loadOrders() { const data = await api('/customer/orders'); orders.value = data.orders }
-function showOrders(){view.value='orders';selectedStore.value=null;message.value='';loadOrders().catch(error=>{message.value=error instanceof Error?error.message:'โหลดคำสั่งซื้อไม่สำเร็จ'})}
-function showCatalog(){view.value='catalog';selectedStore.value=null;products.value=[];message.value=''}
+function showOrders(){storeVisit++;view.value='orders';selectedStore.value=null;message.value='';loadOrders().catch(error=>{message.value=error instanceof Error?error.message:'โหลดคำสั่งซื้อไม่สำเร็จ'})}
+function showCatalog(){storeVisit++;view.value='catalog';selectedStore.value=null;products.value=[];message.value=''}
 
+let storeVisit = 0 // answers for a store the customer already left are ignored
 async function openStore(store: Store) {
-  busy.value = true; message.value = ''
+  // Open the store at once and fill the menu in when it arrives.
+  morphStoreId.value = store.id
+  await nextTick()
+  const visit = ++storeVisit
+  const shown = withViewTransition(() => {
+    selectedStore.value = store; products.value = []; cart.value = {}; message.value = ''; loadingProducts.value = true
+    window.scrollTo(0, 0)
+  })
   try {
-    const data = await api(`/customer/stores/${encodeURIComponent(store.id)}/products`)
-    selectedStore.value = store
-    products.value = data.products
-  } catch (error) { message.value = error instanceof Error ? error.message : 'โหลดข้อมูลไม่สำเร็จ' }
-  finally { busy.value = false }
+    const [data] = await Promise.all([api(`/customer/stores/${encodeURIComponent(store.id)}/products`), shown])
+    if (visit === storeVisit) products.value = data.products
+  } catch (error) {
+    // Back to the list, so a failed load never looks like a store without a menu.
+    if (visit === storeVisit) { selectedStore.value = null; message.value = error instanceof Error ? error.message : 'โหลดข้อมูลไม่สำเร็จ' }
+  } finally { if (visit === storeVisit) loadingProducts.value = false }
 }
 
-function backToStores() { selectedStore.value = null; products.value = []; cart.value = {}; message.value = '' }
+function backToStores() { storeVisit++; withViewTransition(() => { selectedStore.value = null; products.value = []; cart.value = {}; message.value = '' }) }
 const cartCount = computed(() => Object.values(cart.value).reduce((a,b)=>a+b,0))
 const cartTotal = computed(() => products.value.reduce((sum,p)=>sum+(cart.value[p.id]||0)*Number(p.price),0))
 function changeQty(product: Product, delta: number) { const next=(cart.value[product.id]||0)+delta; if(next<=0) delete cart.value[product.id]; else if(!product.is_tracking||next<=product.stock) cart.value[product.id]=next }
-async function placeOrder() { if(!selectedStore.value||!cartCount.value)return; busy.value=true;message.value='';try{const data=await api('/customer/orders',{method:'POST',body:JSON.stringify({store_id:selectedStore.value.id,items:Object.entries(cart.value).map(([product_id,qty])=>({product_id,qty}))})});orderResult.value=`สั่งอาหารสำเร็จ เลขออเดอร์ ${data.order.order_code}`;cart.value={};await loadOrders();view.value='orders';selectedStore.value=null}catch(error){message.value=error instanceof Error?error.message:'สั่งอาหารไม่สำเร็จ'}finally{busy.value=false} }
+async function tapQty(product: Product, delta: number, button: HTMLElement) { changeQty(product, delta); if (delta > 0) { await nextTick(); flyToCart(button, cartBar.value) } }
+async function placeOrder() {
+  const store = selectedStore.value
+  if (!store || !cartCount.value || placingStep.value) return
+  const total = cartTotal.value
+  message.value = ''; placingStep.value = 'กำลังส่งให้ร้าน…'
+  try {
+    const data = await api('/customer/orders', { method: 'POST', body: JSON.stringify({ store_id: store.id, items: Object.entries(cart.value).map(([product_id, qty]) => ({ product_id, qty })) }) })
+    placingStep.value = 'กำลังอัปเดตคิว…'
+    // The order is already placed here, so a failed refresh must not read as a failed order.
+    await loadOrders().catch(() => {})
+    placed.value = { code: data.order.order_code, storeName: store.name, total }
+    cart.value = {}; view.value = 'orders'; selectedStore.value = null; products.value = []
+    window.scrollTo(0, 0)
+  } catch (error) { message.value = error instanceof Error ? error.message : 'สั่งอาหารไม่สำเร็จ' }
+  finally { placingStep.value = '' }
+}
 
 async function start() {
   busy.value = true; busyText.value = 'กำลังเชื่อมต่อบัญชี…'; message.value = ''
@@ -115,7 +150,7 @@ onUnmounted(()=>{if(orderTimer)window.clearInterval(orderTimer)})
 <template>
   <main class="page">
     <header class="topbar">
-      <button v-if="selectedStore" class="icon-button" aria-label="ย้อนกลับ" @click="backToStores">←</button>
+      <button v-if="selectedStore" class="icon-button" :disabled="!!placingStep" aria-label="ย้อนกลับ" @click="backToStores">←</button>
       <div><strong>CANTEEN</strong><span>สำหรับลูกค้า</span></div>
       <img v-if="customer?.picture_url" :src="customer.picture_url" alt="รูปโปรไฟล์ LINE" class="avatar" />
     </header>
@@ -132,43 +167,43 @@ onUnmounted(()=>{if(orderTimer)window.clearInterval(orderTimer)})
 
     <section v-else class="content">
       <div class="greeting"><span>สวัสดี</span><strong>{{ customer.display_name }}</strong></div>
-      <nav class="customer-tabs"><button :class="{active:view==='catalog'}" @click="showCatalog">สั่งอาหาร</button><button :class="{active:view==='orders'}" @click="showOrders">คำสั่งซื้อของฉัน <span v-if="activeOrderCount">{{activeOrderCount}}</span></button></nav>
-      <h1 class="section-title">{{ pageTitle }}</h1>
+      <nav class="customer-tabs"><button :class="{active:view==='catalog'}" :disabled="!!placingStep" @click="showCatalog">สั่งอาหาร</button><button :class="{active:view==='orders'}" :disabled="!!placingStep" @click="showOrders">คำสั่งซื้อของฉัน <span v-if="activeOrderCount">{{activeOrderCount}}</span></button></nav>
+      <h1 class="section-title" :style="selectedStore ? { viewTransitionName: 'store-name' } : undefined">{{ pageTitle }}</h1>
       <p v-if="message" role="alert" class="error">{{ message }}</p>
-      <div v-if="busy" class="notice">กำลังโหลด…</div>
-
-      <div v-else-if="view==='orders'" class="customer-orders">
-        <article v-for="order in orders" :key="order.id" class="customer-order-card card">
-          <header><div><strong>{{order.order_code}}</strong><small>{{order.store_name}}</small></div><span :class="['order-status',order.status]">{{statusText[order.status]||order.status}}</span></header>
+      <div v-if="view==='orders'" class="customer-orders">
+        <article v-for="(order, i) in orders" :key="order.id" :class="['customer-order-card', 'card', 'enter', { changed: changed[order.id], ready: changed[order.id] && order.status==='completed' }]" :style="{ '--i': i }">
+          <header><div><strong>{{order.order_code}}</strong><small>{{order.store_name}}</small></div><span :key="order.status" :class="['order-status',order.status]">{{statusText[order.status]||order.status}}</span></header>
           <ul><li v-for="item in order.items" :key="item.id"><span>{{item.qty}} × {{item.name}}</span><span>฿{{Number(item.qty*item.price).toFixed(0)}}</span></li></ul>
           <footer><small>{{new Date(order.created_at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'})}}</small><b>รวม ฿{{Number(order.total_price).toFixed(0)}}</b></footer>
         </article>
-        <div v-if="orders.length===0 && loadingData" class="notice">กำลังโหลดคำสั่งซื้อ…</div>
+        <SkeletonCards v-if="orders.length===0 && loadingData" tall label="กำลังโหลดคำสั่งซื้อ…" />
         <div v-else-if="orders.length===0" class="empty">ยังไม่มีคำสั่งซื้อ</div>
       </div>
       <div v-else-if="!selectedStore" class="store-list">
-        <button v-for="store in stores" :key="store.id" class="store-card" @click="openStore(store)">
+        <button v-for="(store, i) in stores" :key="store.id" class="store-card enter" :style="{ '--i': i }" @click="openStore(store)">
           <span class="store-icon">⌂</span>
-          <span class="store-info"><strong>{{ store.name }}</strong><small>รออยู่ {{ store.queue_count }} คิว</small></span>
+          <span class="store-info"><strong :style="store.id===morphStoreId ? { viewTransitionName: 'store-name' } : undefined">{{ store.name }}</strong><small>รออยู่ {{ store.queue_count }} คิว</small></span>
           <span class="arrow">›</span>
         </button>
-        <div v-if="stores.length === 0 && loadingData" class="notice">กำลังโหลดร้านค้า…</div>
+        <SkeletonCards v-if="stores.length === 0 && loadingData" label="กำลังโหลดร้านค้า…" />
         <div v-else-if="stores.length === 0" class="empty">ยังไม่มีร้านค้าเปิดให้บริการ</div>
       </div>
 
       <div v-else class="product-list">
-        <article v-for="product in products" :key="product.id" class="product-card">
-          <img v-if="product.image_url" :src="product.image_url" class="product-image" alt="" /><div><h2>{{ product.name }}</h2><p>฿{{ Number(product.price).toFixed(0) }}</p></div>
+        <article v-for="(product, i) in products" :key="product.id" class="product-card enter" :style="{ '--i': i }">
+          <img v-if="product.image_url" :src="product.image_url" class="product-image" alt="" />
+          <div class="product-text"><h2>{{ product.name }}</h2><p>฿{{ Number(product.price).toFixed(0) }}</p>
           <span v-if="product.is_tracking" :class="['stock', { out: product.stock <= 0 }]">
             {{ product.stock > 0 ? `เหลือ ${product.stock}` : 'หมด' }}
-          </span>
-          <div class="qty"><button @click="changeQty(product,-1)">−</button><b>{{cart[product.id]||0}}</b><button :disabled="product.is_tracking&&product.stock<=0" @click="changeQty(product,1)">+</button></div>
+          </span></div>
+          <QtyStepper :qty="cart[product.id]||0" :max="product.is_tracking?product.stock:undefined" :disabled="!!placingStep" :label="product.name" @change="(delta, button) => tapQty(product, delta, button)" />
         </article>
-        <div v-if="products.length === 0" class="empty">ร้านนี้ยังไม่มีเมนูอาหาร</div>
-        <div v-if="orderResult" class="success">{{orderResult}}</div>
-        <div v-if="cartCount" class="cart-bar"><span>{{cartCount}} รายการ · ฿{{cartTotal.toFixed(0)}}</span><button @click="placeOrder" :disabled="busy">ยืนยันสั่งอาหาร</button></div>
+        <SkeletonCards v-if="loadingProducts" :count="4" label="กำลังโหลดเมนู…" />
+        <div v-else-if="products.length === 0" class="empty">ร้านนี้ยังไม่มีเมนูอาหาร</div>
+        <Transition name="rise"><div v-if="cartCount" ref="cartBar" class="cart-bar"><span class="cart-count"><small>{{cartCount}} รายการ</small><b><RollingNumber :value="cartTotal" prefix="฿" /></b></span><button :class="{ working: placingStep }" :disabled="!!placingStep" @click="placeOrder"><span role="status">{{ placingStep || 'ยืนยันสั่งอาหาร' }}</span></button></div></Transition>
       </div>
     </section>
+    <OrderSuccessSheet v-if="placed" v-bind="placed" @close="placed = null" />
     <footer>ระบบใหม่ · Vue + FastAPI + Supabase</footer>
   </main>
 </template>
