@@ -120,3 +120,7 @@ button:not(:disabled):active { transform:scale(.96) }
   .card.changed::after { animation:none!important }
 }
 @media print { .queue-ticket { animation:none } }
+.ledger-metrics { grid-template-columns:repeat(auto-fit,minmax(150px,1fr)) }
+.ledger-form { display:grid; gap:16px; align-content:start }
+.expense-row { gap:12px; overflow-wrap:anywhere } .expense-row b { white-space:nowrap }
+.money-in { color:#087d46 } .money-out { color:#a03224 }
