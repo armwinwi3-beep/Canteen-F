@@ -67,7 +67,35 @@ function changeCounterQty(product:Product,delta:number){const next=(counterCart.
 async function createCounterOrder(){if(!counterCount.value)return;busy.value=true;error.value='';try{const selected=products.value.filter(product=>counterCart.value[product.id]).map(product=>({name:product.name,qty:counterCart.value[product.id],price:Number(product.price)}));const data=await api('/merchant/walk-in-orders',{method:'POST',body:JSON.stringify({customer_name:counterCustomer.value||'ลูกค้าหน้าร้าน',items:Object.entries(counterCart.value).map(([product_id,qty])=>({product_id,qty}))})});const trackingUrl=`${window.location.origin}${data.order.tracking_path}`;ticket.value={...data.order,items:selected,trackingUrl,qr:await QRCode.toDataURL(trackingUrl,{width:280,margin:1})};counterCart.value={};counterCustomer.value='';await nextTick();ticketCard.value?.scrollIntoView({behavior:scrollBehavior(),block:'nearest'});await load()}catch(e){error.value=e instanceof Error?e.message:'สร้างออเดอร์หน้าร้านไม่สำเร็จ'}finally{busy.value=false}}
 function printTicket(){window.print()}
 async function uploadImage(product:Product,event:Event){const input=event.target as HTMLInputElement;const file=input.files?.[0];if(!file)return;uploadingId.value=product.id;error.value='';message.value='';try{const form=new FormData();form.append('image',await shrinkImage(file));await api(`/merchant/products/${product.id}/image`,{method:'POST',body:form});message.value=`เพิ่มรูป ${product.name} แล้ว`;await load()}catch(e){error.value=e instanceof Error?e.message:'อัปโหลดไม่สำเร็จ'}finally{uploadingId.value=null;input.value=''}}
-async function loadReport(){busy.value=true;try{report.value=await api(`/merchant/reports/daily?day=${reportDay.value}`)}catch(e){error.value=e instanceof Error?e.message:'โหลดรายงานไม่สำเร็จ'}finally{busy.value=false}}
+type Period = 'day'|'week'|'month'
+const PERIODS: [Period,string][] = [['day','รายวัน'],['week','รายสัปดาห์'],['month','รายเดือน']]
+const period=ref<Period>('day')
+// Dates are plain YYYY-MM-DD strings, so do the maths in UTC to avoid time zone shifts.
+const thaiDate=(value:string,options:Intl.DateTimeFormatOptions)=>new Date(`${value}T00:00:00Z`).toLocaleDateString('th-TH',{timeZone:'UTC',...options})
+const periodLabel=computed(()=>{
+  const data=report.value;if(!data?.start)return ''
+  if(data.period==='month')return thaiDate(data.start,{month:'long',year:'numeric'})
+  if(data.period==='week')return `${thaiDate(data.start,{day:'numeric',month:'short'})} – ${thaiDate(data.end,{day:'numeric',month:'short',year:'numeric'})}`
+  return thaiDate(data.start,{weekday:'long',day:'numeric',month:'long',year:'numeric'})
+})
+let reportRequest=0
+async function loadReport(){
+  if(!reportDay.value)return
+  // The income and expense tab always works on one day.
+  const wanted=tab.value==='report'?period.value:'day',request=++reportRequest
+  if(report.value?.period!==wanted)report.value=null
+  busy.value=true
+  try{const data=await api(`/merchant/reports/daily?day=${reportDay.value}&period=${wanted}`);if(request===reportRequest)report.value=data}
+  catch(e){if(request===reportRequest)error.value=e instanceof Error?e.message:'โหลดรายงานไม่สำเร็จ'}finally{if(request===reportRequest)busy.value=false}
+}
+function setPeriod(value:Period){period.value=value;loadReport()}
+function movePeriod(step:number){
+  const date=new Date(`${reportDay.value}T00:00:00Z`)
+  if(period.value==='month')date.setUTCMonth(date.getUTCMonth()+step,1)
+  else date.setUTCDate(date.getUTCDate()+step*(period.value==='week'?7:1))
+  reportDay.value=date.toISOString().slice(0,10);loadReport()
+}
+function showDay(day:string){reportDay.value=day;setPeriod('day')}
 async function voidBill(bill:{id:string;code:string;reason:string;restock:boolean}){
   busy.value=true;error.value='';message.value=''
   try{await api(`/merchant/orders/${bill.id}/void`,{method:'POST',body:JSON.stringify({reason:bill.reason,restock:bill.restock})});message.value=`วอยด์บิล ${bill.code} แล้ว`;await Promise.all([loadReport(),load()])}
@@ -109,8 +137,12 @@ onUnmounted(()=>{if(orderTimer)window.clearInterval(orderTimer)})
       <label class="check"><input v-model="tracking" type="checkbox" /> ติดตามจำนวนคงเหลือ</label><label v-if="tracking">จำนวนคงเหลือ<input v-model.number="stock" type="number" min="0" required /></label>
       <button class="primary" :disabled="busy">{{busy?'กำลังบันทึก…':editingId?'บันทึกการแก้ไข':'เพิ่มเมนู'}}</button><button v-if="editingId" type="button" class="secondary" @click="resetForm">ยกเลิกการแก้ไข</button>
     </form><div class="card product-admin-list"><h2>เมนูทั้งหมด</h2><div v-if="products.length===0" class="empty">ยังไม่มีเมนูอาหาร</div><article v-for="product in products" :key="product.id" class="product-admin-row"><img v-if="product.image_url" :src="product.image_url" class="menu-thumb" alt=""/><div @click="edit(product)"><strong>{{product.name}}</strong><small>{{product.is_tracking?`เหลือ ${product.stock}`:'ไม่ติดตามสต็อก'}}</small></div><b>฿{{Number(product.price).toFixed(0)}}</b><label :class="['image-button',{uploading:uploadingId===product.id}]">{{uploadingId===product.id?'กำลังอัปโหลด…':product.image_url?'เปลี่ยนรูป':'เลือกไฟล์รูป'}}<input type="file" accept="image/jpeg,image/png,image/webp" :disabled="uploadingId!==null" @change="uploadImage(product,$event)"/></label></article></div></section>
-    <section v-else-if="tab==='report'" class="report-section"><div class="card report-head"><label>วันที่<input v-model="reportDay" type="date" @change="loadReport"/></label><SkeletonCards v-if="!report&&busy" :count="1" label="กำลังโหลดรายงาน…" class="metrics-loading" /><div v-if="report" class="metrics"><div><span>ยอดขาย</span><b><RollingNumber :value="report.revenue" :decimals="2" prefix="฿" /></b></div><div><span>ต้นทุน</span><b><RollingNumber :value="report.cost" :decimals="2" prefix="฿" /></b></div><div><span>ค่าใช้จ่าย</span><b><RollingNumber :value="report.expenses_total" :decimals="2" prefix="฿" /></b></div><div class="net"><span>รายรับสุทธิ</span><b><RollingNumber :value="report.net_income" :decimals="2" prefix="฿" /></b></div></div></div>
-      <div class="card sales-detail"><div class="sales-detail-head"><div><h2>ยอดขายแยกตามเมนู</h2><small>นับจากออเดอร์ที่ทำเสร็จแล้ว {{report?.completed_orders||0}} ออเดอร์{{report?.voided_orders?` · วอยด์ ${report.voided_orders} บิล`:''}}</small></div><b>รวม ฿{{Number(report?.revenue||0).toFixed(2)}}</b></div><div v-if="!report?.product_sales?.length" class="empty">วันนี้ยังไม่มีรายการขายสำเร็จ</div><div v-else class="sales-table"><div class="sales-row sales-header"><span>เมนู</span><span>ขายแล้ว</span><span>ยอดขาย</span><span>คงเหลือ</span></div><div v-for="item in report.product_sales" :key="item.product_id||item.name" class="sales-row"><strong>{{item.name}}</strong><span>{{item.quantity}} ชิ้น</span><b>฿{{Number(item.sales).toFixed(2)}}</b><span :class="{low:item.is_tracking&&item.stock<=5}">{{item.is_tracking?`${item.stock} ชิ้น`:'ไม่ติดตาม'}}</span></div></div></div>
+    <section v-else-if="tab==='report'" class="report-section"><div class="card report-head">
+      <div class="period-switch" role="group" aria-label="ช่วงเวลา"><button v-for="[value,label] in PERIODS" :key="value" type="button" :class="{active:period===value}" :aria-pressed="period===value" @click="setPeriod(value)">{{label}}</button></div>
+      <div class="period-nav"><button type="button" class="secondary" aria-label="ช่วงก่อนหน้า" @click="movePeriod(-1)">‹</button><strong aria-live="polite">{{periodLabel||'กำลังโหลด…'}}</strong><button type="button" class="secondary" aria-label="ช่วงถัดไป" @click="movePeriod(1)">›</button></div>
+      <label>ไปยังวันที่<input v-model="reportDay" type="date" @change="loadReport"/></label><SkeletonCards v-if="!report&&busy" :count="1" label="กำลังโหลดรายงาน…" class="metrics-loading" /><div v-if="report" class="metrics"><div><span>ยอดขาย</span><b><RollingNumber :value="report.revenue" :decimals="2" prefix="฿" /></b></div><div><span>ต้นทุน</span><b><RollingNumber :value="report.cost" :decimals="2" prefix="฿" /></b></div><div><span>ค่าใช้จ่าย</span><b><RollingNumber :value="report.expenses_total" :decimals="2" prefix="฿" /></b></div><div class="net"><span>รายรับสุทธิ</span><b><RollingNumber :value="report.net_income" :decimals="2" prefix="฿" /></b></div></div></div>
+      <div class="card sales-detail"><div class="sales-detail-head"><div><h2>ยอดขายแยกตามเมนู</h2><small>นับจากออเดอร์ที่ทำเสร็จแล้ว {{report?.completed_orders||0}} ออเดอร์{{report?.voided_orders?` · วอยด์ ${report.voided_orders} บิล`:''}}</small></div><b>รวม ฿{{Number(report?.revenue||0).toFixed(2)}}</b></div><div v-if="!report?.product_sales?.length" class="empty">ช่วงนี้ยังไม่มีรายการขายสำเร็จ</div><div v-else class="sales-table"><div class="sales-row sales-header"><span>เมนู</span><span>ขายแล้ว</span><span>ยอดขาย</span><span>คงเหลือ</span></div><div v-for="item in report.product_sales" :key="item.product_id||item.name" class="sales-row"><strong>{{item.name}}</strong><span>{{item.quantity}} ชิ้น</span><b>฿{{Number(item.sales).toFixed(2)}}</b><span :class="{low:item.is_tracking&&item.stock<=5}">{{item.is_tracking?`${item.stock} ชิ้น`:'ไม่ติดตาม'}}</span></div></div></div>
+      <div v-if="report?.days" class="card sales-detail"><div class="sales-detail-head"><div><h2>ยอดแต่ละวัน</h2><small>กดที่วันเพื่อดูบิลของวันนั้น</small></div></div><div v-if="!report.days.length" class="empty">ช่วงนี้ยังไม่มีรายการ</div><div v-else class="sales-table day-table"><div class="sales-row sales-header"><span>วันที่</span><span>ออเดอร์</span><span>ยอดขาย</span><span>สุทธิ</span></div><button v-for="item in report.days" :key="item.day" type="button" class="sales-row day-row" @click="showDay(item.day)"><strong>{{thaiDate(item.day,{weekday:'short',day:'numeric',month:'short'})}} ›</strong><span>{{item.completed_orders}}</span><b>฿{{Number(item.revenue).toFixed(2)}}</b><span :class="{low:item.net_income<0}">{{item.net_income<0?'−':''}}฿{{Math.abs(item.net_income).toFixed(2)}}</span></button></div></div>
       <BillList v-if="report?.bills" :bills="report.bills" :busy="busy" @void="voidBill" />
     </section>
     <section v-else class="report-section">

@@ -124,3 +124,12 @@ button:not(:disabled):active { transform:scale(.96) }
 .ledger-form { display:grid; gap:16px; align-content:start }
 .expense-row { gap:12px; overflow-wrap:anywhere } .expense-row b { white-space:nowrap }
 .money-in { color:#087d46 } .money-out { color:#a03224 }
+.report-head { display:grid; gap:14px }
+.period-switch { display:flex; gap:4px; padding:4px; border-radius:14px; background:#eef1ea }
+.period-switch button { flex:1; min-height:44px; border:0; border-radius:11px; background:transparent; color:#516159; font:inherit; cursor:pointer }
+.period-switch button.active { background:#173e32; color:white }
+.period-nav { display:flex; align-items:center; justify-content:space-between; gap:12px; text-align:center }
+.period-nav button { min-width:44px; min-height:44px; font-size:22px; line-height:1 }
+.day-row { width:100%; min-height:48px; border-width:1px 0 0; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer }
+.day-row:hover { background:#f7f8f5 }
+@media (max-width:600px) { .day-table .sales-row { grid-template-columns:minmax(0,1.2fr) 48px minmax(0,1fr) minmax(0,1fr); gap:6px; padding-inline:4px; font-size:13px } }
