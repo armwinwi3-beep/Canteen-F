@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 type Staff = { username: string; role: string }
-type Store = { id: string; name: string; is_open: boolean; email: string | null }
+type Store = { id: string; name: string; is_open: boolean; email: string | null; has_pin: boolean; pin_locked_until: string | null }
 type Session = { access_token: string; refresh_token: string; expires_in: number }
 
 const apiUrl = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, '')
+const DEFAULT_PIN = '1111' // for new stores; the admin can change it
 const loginUsername = ref('admin'), password = ref('')
 const staff = ref<Staff | null>(null), stores = ref<Store[]>([])
-const storeName = ref(''), storeUsername = ref(''), merchantPassword = ref('')
+const storeName = ref(''), storeUsername = ref(''), merchantPin = ref(DEFAULT_PIN)
+const pinStoreId = ref<string | null>(null), newPin = ref('')
 const currentPassword = ref(''), newPassword = ref(''), confirmPassword = ref('')
 const busy = ref(false), message = ref(''), error = ref('')
 
@@ -50,9 +52,9 @@ async function createStore() {
   busy.value = true; error.value = ''; message.value = ''
   try {
     await api('/staff/stores', { method: 'POST', body: JSON.stringify({
-      store_name: storeName.value, username: storeUsername.value, password: merchantPassword.value,
+      store_name: storeName.value, username: storeUsername.value, pin: merchantPin.value,
     }) })
-    storeName.value = ''; storeUsername.value = ''; merchantPassword.value = ''
+    storeName.value = ''; storeUsername.value = ''; merchantPin.value = DEFAULT_PIN
     message.value = 'สร้างบัญชีร้านค้าเรียบร้อยแล้ว'; await load()
   } catch (e) { error.value = e instanceof Error ? e.message : 'สร้างร้านค้าไม่สำเร็จ' }
   finally { busy.value = false }
@@ -66,6 +68,18 @@ async function toggle(store: Store) {
   } catch (e) { error.value = e instanceof Error ? e.message : 'เปลี่ยนสถานะร้านไม่สำเร็จ' }
   finally { busy.value = false }
 }
+const isLocked = (store: Store) => !!store.pin_locked_until && new Date(store.pin_locked_until) > new Date()
+function togglePinForm(store: Store) { pinStoreId.value = pinStoreId.value === store.id ? null : store.id; newPin.value = '' }
+async function changeStorePin(store: Store, path: string, options: RequestInit, done: string) {
+  busy.value = true; error.value = ''; message.value = ''
+  try {
+    await api(`/staff/stores/${encodeURIComponent(store.id)}/${path}`, options)
+    pinStoreId.value = null; newPin.value = ''; message.value = done; await load()
+  } catch (e) { error.value = e instanceof Error ? e.message : 'ดำเนินการไม่สำเร็จ' }
+  finally { busy.value = false }
+}
+const setPin = (store: Store) => changeStorePin(store, 'pin', { method: 'PUT', body: JSON.stringify({ pin: newPin.value }) }, `ตั้ง PIN ของ ${store.name} แล้ว`)
+const unlock = (store: Store) => changeStorePin(store, 'unlock', { method: 'POST' }, `ปลดล็อก ${store.name} แล้ว`)
 async function changePassword() {
   error.value = ''; message.value = ''
   if (newPassword.value !== confirmPassword.value) { error.value = 'ยืนยันรหัสผ่านใหม่ไม่ตรงกัน'; return }
@@ -111,11 +125,11 @@ onMounted(async () => {
       <p v-if="error" class="error" role="alert">{{ error }}</p>
       <div class="admin-grid">
         <section class="card create-card">
-          <h2>เพิ่มบัญชีร้านค้า</h2><p>กำหนดชื่อผู้ใช้และรหัสผ่านเริ่มต้นให้เจ้าของร้าน</p>
+          <h2>เพิ่มบัญชีร้านค้า</h2><p>กำหนดชื่อผู้ใช้และ PIN 4 หลักให้เจ้าของร้าน</p>
           <form @submit.prevent="createStore">
             <label>ชื่อร้านค้า<input v-model.trim="storeName" maxlength="100" required placeholder="เช่น ร้านข้าวแกงป้าสม" /></label>
-            <label>ชื่อผู้ใช้<input v-model.trim="storeUsername" minlength="3" maxlength="32" pattern="[a-z0-9][a-z0-9._-]{2,31}" required placeholder="เช่น somshop" /><small>อังกฤษตัวเล็ก ตัวเลข จุด ขีดกลาง หรือขีดล่าง</small></label>
-            <label>รหัสผ่านเริ่มต้น<input v-model="merchantPassword" type="password" minlength="8" required autocomplete="new-password" /></label>
+            <label>ชื่อผู้ใช้<input v-model.trim="storeUsername" minlength="3" maxlength="32" pattern="[a-z0-9][a-z0-9._\-]{2,31}" required placeholder="เช่น somshop" /><small>อังกฤษตัวเล็ก ตัวเลข จุด ขีดกลาง หรือขีดล่าง</small></label>
+            <label>PIN 4 หลัก<input v-model="merchantPin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" title="ตัวเลข 4 หลัก" required autocomplete="off" /><small>เจ้าของร้านใช้ PIN นี้เข้าสู่ระบบ</small></label>
             <button class="primary" :disabled="busy">{{ busy ? 'กำลังบันทึก…' : 'สร้างร้านค้า' }}</button>
           </form>
         </section>
@@ -123,10 +137,21 @@ onMounted(async () => {
           <h2>ร้านค้าทั้งหมด</h2>
           <div v-if="stores.length === 0" class="empty">ยังไม่มีร้านค้า</div>
             <article v-for="(store, i) in stores" :key="store.id" class="admin-store-row enter" :style="{ '--i': i }">
-            <div><strong>{{ store.name }}</strong><small>ชื่อผู้ใช้ร้านค้า: {{ store.email?.split('@')[0] }}</small></div>
+            <div><strong>{{ store.name }}</strong><small>ชื่อผู้ใช้ร้านค้า: {{ store.email?.split('@')[0] }}</small>
+              <small v-if="isLocked(store)" class="pin-alert">ถูกล็อกเพราะใส่ PIN ผิดหลายครั้ง</small>
+              <small v-else-if="!store.has_pin" class="pin-alert">ยังไม่มี PIN ร้านยังเข้าสู่ระบบไม่ได้</small>
+            </div>
+            <div class="store-row-actions">
+            <button v-if="isLocked(store)" class="secondary" :disabled="busy" @click="unlock(store)">ปลดล็อก</button>
+            <button class="secondary" :disabled="busy" :aria-expanded="pinStoreId === store.id" @click="togglePinForm(store)">{{ store.has_pin ? 'เปลี่ยน PIN' : 'ตั้ง PIN' }}</button>
             <button :class="['status-button', { closed: !store.is_open }]" :disabled="busy" @click="toggle(store)">
               {{ store.is_open ? 'เปิดร้าน' : 'ปิดร้าน' }}
             </button>
+            </div>
+            <form v-if="pinStoreId === store.id" class="pin-form" @submit.prevent="setPin(store)">
+              <label>PIN ใหม่ 4 หลัก<input v-model="newPin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" title="ตัวเลข 4 หลัก" required autocomplete="off" /></label>
+              <button class="primary" :disabled="busy">บันทึก PIN</button>
+            </form>
           </article>
         </section>
         <section class="card create-card">
@@ -143,4 +168,11 @@ onMounted(async () => {
   </main>
 </template>
 
-
+<style scoped>
+.admin-store-row { flex-wrap:wrap; gap:12px }
+.admin-store-row .store-row-actions { display:flex; flex-wrap:wrap; gap:8px }
+.store-row-actions .secondary { min-height:44px }
+.admin-store-row .pin-alert { color:#a03224 }
+.pin-form { flex-basis:100%; grid-template-columns:1fr auto; align-items:end; gap:10px }
+.pin-form .primary { width:auto; padding:13px 18px }
+</style>

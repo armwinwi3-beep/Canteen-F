@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import QRCode from 'qrcode'
+import MerchantLogin from './components/MerchantLogin.vue'
 import QtyStepper from './components/QtyStepper.vue'
 import RollingNumber from './components/RollingNumber.vue'
 import SkeletonCards from './components/SkeletonCards.vue'
@@ -11,8 +12,8 @@ type Product = { id: string; name: string; price: number; cost: number; stock: n
 type Item = { id: string; name: string; qty: number; price: number }
 type Order = { id: string; order_code: string; customer_name: string; order_type: string; total_price: number; status: string; created_at: string; items: Item[] }
 
-const apiUrl = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, '')
-const username = ref(''), password = ref(''), store = ref<Store | null>(null)
+const apiUrl = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, '') ?? ''
+const store = ref<Store | null>(null)
 const products = ref<Product[]>([]), orders = ref<Order[]>([]), tab = ref<'orders'|'counter'|'menu'|'report'>('orders')
 const name = ref(''), price = ref<number | null>(null), cost = ref<number>(0), stock = ref<number>(0), tracking = ref(false)
 const editingId = ref<string | null>(null), busy = ref(false), error = ref(''), message = ref('')
@@ -25,6 +26,7 @@ const counterTotal=computed(()=>products.value.reduce((sum,product)=>sum+(counte
 let orderTimer: number | undefined
 const { changed, reset: resetChanges } = useChangeHighlight(() => orders.value)
 const newOrderCount = computed(() => activeOrders.value.filter(order => changed.value[order.id] === 'new').length)
+const restoring = ref(!!readSession()) // reopening with a saved login: do not flash the store picker
 const savingStatus = ref(''), ticketCard = ref<HTMLElement | null>(null)
 const scrollBehavior = () => prefersReducedMotion() ? 'auto' as const : 'smooth' as const
 function centerTab(event: MouseEvent) { (event.target as HTMLElement).closest('button')?.scrollIntoView({ behavior: scrollBehavior(), inline: 'center', block: 'nearest' }) }
@@ -45,9 +47,9 @@ async function api(path: string, options: RequestInit = {}, retry = true): Promi
 async function load() { const data = await api('/merchant/dashboard'); store.value=data.store; products.value=data.products; orders.value=data.orders }
 async function refreshOrders(){try{await load()}catch(e){error.value=e instanceof Error?e.message:'โหลดออเดอร์ไม่สำเร็จ'}}
 function startOrderRefresh(){if(orderTimer)window.clearInterval(orderTimer);orderTimer=window.setInterval(()=>{if(store.value&&!busy.value)refreshOrders()},8000)}
-async function login() {
+async function startSession(value: Session) {
   busy.value=true; error.value=''
-  try { saveSession(await api('/staff/login',{method:'POST',body:JSON.stringify({username:username.value,password:password.value})},false)); password.value=''; await load(); startOrderRefresh() }
+  try { saveSession(value); await load(); startOrderRefresh() }
   catch(e){ error.value=e instanceof Error?e.message:'เข้าสู่ระบบไม่สำเร็จ'; saveSession(null) } finally { busy.value=false }
 }
 function resetForm(){ editingId.value=null; name.value=''; price.value=null; cost.value=0; stock.value=0; tracking.value=false }
@@ -65,17 +67,15 @@ async function uploadImage(product:Product,event:Event){const input=event.target
 async function loadReport(){busy.value=true;try{report.value=await api(`/merchant/reports/daily?day=${reportDay.value}`)}catch(e){error.value=e instanceof Error?e.message:'โหลดรายงานไม่สำเร็จ'}finally{busy.value=false}}
 async function addExpense(){if(!expenseAmount.value)return;await api('/merchant/expenses',{method:'POST',body:JSON.stringify({description:expenseDescription.value,amount:expenseAmount.value,expense_date:reportDay.value})});expenseDescription.value='';expenseAmount.value=null;await loadReport()}
 function logout(){if(orderTimer)window.clearInterval(orderTimer);saveSession(null);store.value=null;products.value=[];orders.value=[];resetChanges();error.value='';message.value=''}
-onMounted(async()=>{if(!readSession())return;busy.value=true;try{await load();startOrderRefresh()}catch{logout()}finally{busy.value=false}})
+onMounted(async()=>{if(!readSession())return;busy.value=true;try{await load();startOrderRefresh()}catch{logout()}finally{busy.value=false;restoring.value=false}})
 onUnmounted(()=>{if(orderTimer)window.clearInterval(orderTimer)})
 </script>
 
 <template>
 <main class="merchant-page">
   <header class="merchant-header"><div><strong>CANTEEN</strong><span>ระบบร้านค้า</span></div><button v-if="store" class="secondary" @click="logout">ออกจากระบบ</button></header>
-  <section v-if="!store" class="admin-login card"><span class="eyebrow">สำหรับเจ้าของร้าน</span><h1>เข้าสู่ระบบร้านค้า</h1><form @submit.prevent="login">
-    <label>ชื่อผู้ใช้<input v-model.trim="username" autocomplete="username" required /></label><label>รหัสผ่าน<input v-model="password" type="password" minlength="8" autocomplete="current-password" required /></label>
-    <p v-if="error" class="error">{{error}}</p><button class="primary" :disabled="busy">{{busy?'กำลังเข้าสู่ระบบ…':'เข้าสู่ระบบ'}}</button>
-  </form></section>
+  <SkeletonCards v-if="!store&&restoring" label="กำลังโหลดร้านค้า" />
+  <MerchantLogin v-else-if="!store" :api-url="apiUrl" :busy="busy" :error="error" @session="startSession" />
   <template v-else>
     <section class="merchant-title"><div><span class="eyebrow">หน้าร้าน</span><h1>{{store.name}}</h1></div><span :class="['open-badge',{closed:!store.is_open}]">{{store.is_open?'เปิดรับออเดอร์':'ร้านปิด'}}</span></section>
     <nav class="merchant-tabs" @click="centerTab"><button :class="{active:tab==='orders'}" @click="tab='orders'">ออเดอร์ <span>{{activeOrders.length}}</span></button><button :class="{active:tab==='counter'}" @click="tab='counter'">สั่งหน้าร้าน</button><button :class="{active:tab==='menu'}" @click="tab='menu'">เมนูอาหาร <span>{{products.length}}</span></button><button :class="{active:tab==='report'}" @click="tab='report';loadReport()">สรุปยอด</button></nav>
