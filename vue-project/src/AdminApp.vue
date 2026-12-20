@@ -4,7 +4,7 @@ type Staff = { username: string; role: string }
 type Store = { id: string; name: string; is_open: boolean; email: string | null; has_pin: boolean; pin_locked_until: string | null }
 type Session = { access_token: string; refresh_token: string; expires_in: number }
 
-const apiUrl = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, '')
+const apiUrl = import.meta.env.VITE_API_URL?.replace(/\/$/, '')
 const DEFAULT_PIN = '1111' // for new stores; the admin can change it
 const loginUsername = ref('admin'), password = ref('')
 const staff = ref<Staff | null>(null), stores = ref<Store[]>([])

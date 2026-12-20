@@ -13,7 +13,7 @@ type Product = { id: string; name: string; price: number; cost: number; stock: n
 type Item = { id: string; name: string; qty: number; price: number }
 type Order = { id: string; order_code: string; customer_name: string; order_type: string; total_price: number; status: string; created_at: string; items: Item[] }
 
-const apiUrl = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, '') ?? ''
+const apiUrl = import.meta.env.VITE_API_URL?.replace(/\/$/, '') ?? ''
 const store = ref<Store | null>(null)
 const products = ref<Product[]>([]), orders = ref<Order[]>([]), tab = ref<'orders'|'counter'|'menu'|'report'>('orders')
 const name = ref(''), price = ref<number | null>(null), cost = ref<number>(0), stock = ref<number>(0), tracking = ref(false)

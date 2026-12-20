@@ -6,7 +6,7 @@ import SkeletonCards from './components/SkeletonCards.vue'
 type TrackItem = { id:string; name:string; qty:number; price:number }
 type TrackedOrder = { order_code:string; store_name:string; total_price:number; status:string; created_at:string; position:number|null; queue_ahead:number; active_queue:number; items:TrackItem[] }
 
-const apiUrl=import.meta.env.VITE_API_BASE_URL?.replace(/\/$/,'')
+const apiUrl=import.meta.env.VITE_API_URL?.replace(/\/$/,'')
 const order=ref<TrackedOrder|null>(null),error=ref(''),busy=ref(true)
 const orderId=window.location.pathname.split('/').filter(Boolean).at(-1)||''
 const statusText:Record<string,string>={pending:'รอร้านรับออเดอร์',cooking:'ร้านกำลังทำอาหาร',completed:'อาหารเสร็จแล้ว มารับได้เลย',cancelled:'ออเดอร์ถูกยกเลิก',failed:'ออเดอร์ล้มเหลว (ค้างเกิน 24 ชม.)'}
