@@ -135,3 +135,10 @@ button:not(:disabled):active { transform:scale(.96) }
 @media (max-width:600px) { .day-table .sales-row { grid-template-columns:minmax(0,1.2fr) 48px minmax(0,1fr) minmax(0,1fr); gap:6px; padding-inline:4px; font-size:13px } }
 .expense-day { display:block; color:#66736b }
 @media (max-width:600px) { .ledger-days .sales-row { grid-template-columns:minmax(0,1.1fr) repeat(3,minmax(0,1fr)); font-size:12px } }
+.expense-item { border-top:1px solid #edf0eb; padding-bottom:10px } .expense-item .expense-row { border-top:0; padding-bottom:6px }
+.expense-item.editing { margin-inline:-10px; padding-inline:10px; border-radius:12px; background:#f3f6ef }
+.expense-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:8px }
+.expense-actions span { margin-right:auto; color:#a03224; font-size:14px }
+.expense-actions button { min-height:44px; padding:8px 16px; border:0; border-radius:11px; background:#e5e9e3; color:#173e32; font:inherit; font-size:14px; cursor:pointer }
+.expense-actions .expense-delete { background:#fee9e6; color:#a03224 } .expense-actions .expense-delete.sure { background:#a03224; color:white }
+.expense-actions button:disabled { opacity:.5; cursor:not-allowed }

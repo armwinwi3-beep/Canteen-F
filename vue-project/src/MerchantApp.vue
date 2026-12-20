@@ -82,6 +82,8 @@ let reportRequest=0
 async function loadReport(){
   if(!reportDay.value)return
   const wanted=period.value,request=++reportRequest
+  if(editingExpense.value)resetExpenseForm()
+  deletingExpense.value=''
   if(report.value?.period!==wanted)report.value=null
   busy.value=true
   try{const data=await api(`/merchant/reports/daily?day=${reportDay.value}&period=${wanted}`);if(request===reportRequest){report.value=data;const today=bangkokToday();expenseDate.value=data.start<=today&&today<=data.end?today:data.start}}
@@ -100,13 +102,26 @@ async function voidBill(bill:{id:string;code:string;reason:string;restock:boolea
   try{await api(`/merchant/orders/${bill.id}/void`,{method:'POST',body:JSON.stringify({reason:bill.reason,restock:bill.restock})});message.value=`วอยด์บิล ${bill.code} แล้ว`;await Promise.all([loadReport(),load()])}
   catch(e){error.value=e instanceof Error?e.message:'วอยด์บิลไม่สำเร็จ'}finally{busy.value=false}
 }
-async function addExpense(){
+type Expense = { id: string; description: string; amount: number; expense_date: string }
+const editingExpense=ref(''),deletingExpense=ref('')
+function resetExpenseForm(){editingExpense.value='';deletingExpense.value='';expenseDescription.value='';expenseAmount.value=null}
+async function editExpense(item:Expense){
+  deletingExpense.value='';editingExpense.value=item.id;expenseDescription.value=item.description;expenseAmount.value=Number(item.amount);expenseDate.value=item.expense_date
+  error.value='';message.value='';await nextTick();document.querySelector('.ledger-form')?.scrollIntoView({behavior:scrollBehavior(),block:'center'})
+}
+async function saveExpense(){
   if(!expenseAmount.value)return
+  const id=editingExpense.value,date=thaiDate(expenseDate.value,{day:'numeric',month:'short',year:'numeric'})
   busy.value=true;error.value='';message.value=''
-  try{await api('/merchant/expenses',{method:'POST',body:JSON.stringify({description:expenseDescription.value,amount:expenseAmount.value,expense_date:expenseDate.value})});expenseDescription.value='';expenseAmount.value=null;message.value=`บันทึกรายจ่ายของวันที่ ${thaiDate(expenseDate.value,{day:'numeric',month:'short',year:'numeric'})} แล้ว`;await loadReport()}
+  try{await api(id?`/merchant/expenses/${id}`:'/merchant/expenses',{method:id?'PUT':'POST',body:JSON.stringify({description:expenseDescription.value,amount:expenseAmount.value,expense_date:expenseDate.value})});resetExpenseForm();message.value=id?`แก้ไขรายจ่ายแล้ว (วันที่ ${date})`:`บันทึกรายจ่ายของวันที่ ${date} แล้ว`;await loadReport()}
   catch(e){error.value=e instanceof Error?e.message:'บันทึกรายจ่ายไม่สำเร็จ'}finally{busy.value=false}
 }
-function logout(){if(orderTimer)window.clearInterval(orderTimer);saveSession(null);store.value=null;products.value=[];orders.value=[];resetChanges();error.value='';message.value=''}
+async function deleteExpense(item:Expense){
+  busy.value=true;error.value='';message.value=''
+  try{await api(`/merchant/expenses/${item.id}`,{method:'DELETE'});resetExpenseForm();message.value=`ลบรายจ่าย ${item.description} แล้ว`;await loadReport()}
+  catch(e){error.value=e instanceof Error?e.message:'ลบรายจ่ายไม่สำเร็จ'}finally{busy.value=false}
+}
+function logout(){if(orderTimer)window.clearInterval(orderTimer);saveSession(null);store.value=null;products.value=[];orders.value=[];report.value=null;resetExpenseForm();resetChanges();error.value='';message.value=''}
 onMounted(async()=>{if(!readSession())return;busy.value=true;try{await load();startOrderRefresh()}catch{logout()}finally{busy.value=false;restoring.value=false}})
 onUnmounted(()=>{if(orderTimer)window.clearInterval(orderTimer)})
 </script>
@@ -145,8 +160,10 @@ onUnmounted(()=>{if(orderTimer)window.clearInterval(orderTimer)})
     <section v-else class="report-section">
       <div class="card report-head"><PeriodPicker v-model:day="reportDay" :period="period" :label="periodLabel" @period="setPeriod" @move="movePeriod" @change="loadReport" /><SkeletonCards v-if="!report&&busy" :count="1" label="กำลังโหลดรายการ…" class="metrics-loading" />
         <div v-if="report" class="metrics ledger-metrics"><div><span>รายรับ</span><b><RollingNumber :value="report.revenue" :decimals="2" prefix="฿" /></b></div><div><span>รายจ่าย</span><b><RollingNumber :value="report.cost+report.expenses_total" :decimals="2" prefix="฿" /></b></div><div class="net"><span>คงเหลือสุทธิ</span><b><RollingNumber :value="report.net_income" :decimals="2" prefix="฿" /></b></div></div></div>
-      <form class="card ledger-form" @submit.prevent="addExpense"><h2>บันทึกรายจ่าย</h2><label>วันที่จ่าย<input v-model="expenseDate" type="date" required/></label><label>รายการ<input v-model.trim="expenseDescription" maxlength="200" placeholder="เช่น ค่าแก๊ส" required/></label><label>จำนวนเงิน<input v-model.number="expenseAmount" type="number" min="0.01" step="0.01" required/></label><button class="primary" :disabled="busy">{{busy?'กำลังบันทึก…':'บันทึก'}}</button></form>
-      <div class="card"><h2>รายการในช่วงนี้</h2><template v-if="report"><div class="expense-row"><span>ยอดขาย {{report.completed_orders}} ออเดอร์</span><b class="money-in">+฿{{Number(report.revenue).toFixed(2)}}</b></div><div v-if="report.cost" class="expense-row"><span>ต้นทุนอาหารที่ขาย</span><b class="money-out">−฿{{Number(report.cost).toFixed(2)}}</b></div><div v-for="item in report.expenses" :key="item.id" class="expense-row"><span>{{item.description}}<small v-if="report.period!=='day'" class="expense-day">{{thaiDate(item.expense_date,{weekday:'short',day:'numeric',month:'short'})}}</small></span><b class="money-out">−฿{{Number(item.amount).toFixed(2)}}</b></div><div v-if="!report.expenses.length" class="empty">ยังไม่ได้บันทึกรายจ่าย</div></template></div>
+      <form class="card ledger-form" @submit.prevent="saveExpense"><h2>{{editingExpense?'แก้ไขรายจ่าย':'บันทึกรายจ่าย'}}</h2><label>วันที่จ่าย<input v-model="expenseDate" type="date" required/></label><label>รายการ<input v-model.trim="expenseDescription" maxlength="200" placeholder="เช่น ค่าแก๊ส" required/></label><label>จำนวนเงิน<input v-model.number="expenseAmount" type="number" min="0.01" step="0.01" required/></label><button class="primary" :disabled="busy">{{busy?'กำลังบันทึก…':editingExpense?'บันทึกการแก้ไข':'บันทึก'}}</button><button v-if="editingExpense" type="button" class="secondary" :disabled="busy" @click="resetExpenseForm">ยกเลิกการแก้ไข</button></form>
+      <div class="card"><h2>รายการในช่วงนี้</h2><template v-if="report"><div class="expense-row"><span>ยอดขาย {{report.completed_orders}} ออเดอร์</span><b class="money-in">+฿{{Number(report.revenue).toFixed(2)}}</b></div><div v-if="report.cost" class="expense-row"><span>ต้นทุนอาหารที่ขาย</span><b class="money-out">−฿{{Number(report.cost).toFixed(2)}}</b></div><div v-for="item in report.expenses" :key="item.id" :class="['expense-item',{editing:editingExpense===item.id}]"><div class="expense-row"><span>{{item.description}}<small v-if="report.period!=='day'" class="expense-day">{{thaiDate(item.expense_date,{weekday:'short',day:'numeric',month:'short'})}}</small></span><b class="money-out">−฿{{Number(item.amount).toFixed(2)}}</b></div>
+        <div v-if="deletingExpense===item.id" class="expense-actions"><span>ลบรายการนี้ถาวร?</span><button type="button" class="expense-delete sure" :disabled="busy" @click="deleteExpense(item)">{{busy?'กำลังลบ…':'ยืนยันลบ'}}</button><button type="button" :disabled="busy" @click="deletingExpense=''">ไม่ลบ</button></div>
+        <div v-else class="expense-actions"><button type="button" :disabled="busy" :aria-label="`แก้ไข ${item.description}`" @click="editExpense(item)">แก้ไข</button><button type="button" class="expense-delete" :disabled="busy" :aria-label="`ลบ ${item.description}`" @click="deletingExpense=item.id">ลบ</button></div></div><div v-if="!report.expenses.length" class="empty">ยังไม่ได้บันทึกรายจ่าย</div></template></div>
       <div v-if="report?.days" class="card sales-detail"><div class="sales-detail-head"><div><h2>รายรับ-รายจ่ายแต่ละวัน</h2><small>กดที่วันเพื่อดูรายการของวันนั้น</small></div></div><div v-if="!report.days.length" class="empty">ช่วงนี้ยังไม่มีรายการ</div><div v-else class="sales-table day-table ledger-days"><div class="sales-row sales-header"><span>วันที่</span><span>รายรับ</span><span>รายจ่าย</span><span>สุทธิ</span></div><button v-for="item in report.days" :key="item.day" type="button" class="sales-row day-row" @click="showDay(item.day)"><strong>{{thaiDate(item.day,{weekday:'short',day:'numeric',month:'short'})}} ›</strong><span class="money-in">฿{{Number(item.revenue).toFixed(2)}}</span><span class="money-out">฿{{(item.cost+item.expenses_total).toFixed(2)}}</span><b :class="{low:item.net_income<0}">{{item.net_income<0?'−':''}}฿{{Math.abs(item.net_income).toFixed(2)}}</b></button></div></div>
     </section>
   </template>
