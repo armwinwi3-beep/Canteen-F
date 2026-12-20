@@ -133,3 +133,5 @@ button:not(:disabled):active { transform:scale(.96) }
 .day-row { width:100%; min-height:48px; border-width:1px 0 0; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer }
 .day-row:hover { background:#f7f8f5 }
 @media (max-width:600px) { .day-table .sales-row { grid-template-columns:minmax(0,1.2fr) 48px minmax(0,1fr) minmax(0,1fr); gap:6px; padding-inline:4px; font-size:13px } }
+.expense-day { display:block; color:#66736b }
+@media (max-width:600px) { .ledger-days .sales-row { grid-template-columns:minmax(0,1.1fr) repeat(3,minmax(0,1fr)); font-size:12px } }
